@@ -457,66 +457,122 @@ end
 
 -- ------------------------------------------------------------------ minicarte
 
+-- Avec LibDataBroker + LibDBIcon (embarquées par la plupart des addons), le bouton est un
+-- bouton « standard » : placé sur le bord, rangé par les regroupeurs (Minimap Button Bag,
+-- MinimapButtonButton…), affiché par les barres Broker. Sans elles, un bouton maison,
+-- posé sur le bord de la minicarte quelle que soit sa taille.
+local ICONE = "Interface\\Icons\\INV_BannerPVP_02"
+
+local function auClicBouton(clic)
+	ns.auClic()
+	if clic == "RightButton" then ns.ouvrirFormulaire() else ns.basculer() end
+end
+
+local function infobulle(tip)
+	tip:AddLine("Appel d'Alliance")
+	tip:AddLine(ns.nombreAnnonces() .. " annonce(s) active(s)", 1, 1, 1)
+	tip:AddLine("Clic : la liste. Clic droit : nouvelle annonce.", 0.25, 0.63, 1)
+	tip:AddLine("/alliance minicarte : cacher ce bouton.", 0.6, 0.6, 0.6)
+end
+
+local lib = function(nom) return LibStub and LibStub(nom, true) end
+
+local broker, icone
+local function viaLibDBIcon()
+	if icone then return true end
+	local ldb, dbi = lib("LibDataBroker-1.1"), lib("LibDBIcon-1.0")
+	if not (ldb and dbi) then return false end
+	ns.db.reglages.icone = ns.db.reglages.icone or { minimapPos = ns.db.reglages.angleMinicarte or 200 }
+	broker = ldb:NewDataObject("AppelAlliance", {
+		type = "launcher", label = "Appel d'Alliance", text = "Appel d'Alliance", icon = ICONE,
+		OnClick = function(_, clic) auClicBouton(clic) end,
+		OnTooltipShow = infobulle,
+	})
+	dbi:Register("AppelAlliance", broker, ns.db.reglages.icone)
+	icone = dbi
+	return true
+end
+
+local function rayon()
+	local l = Minimap.GetWidth and Minimap:GetWidth()
+	return ((type(l) == "number" and l > 0) and l / 2 or 70) + 10
+end
+
 local bouton
+local function boutonMaison()
+	if bouton then return bouton end
+	local b = CreateFrame("Button", "AppelAllianceMinicarte", Minimap)
+	b:SetSize(31, 31)
+	b:SetFrameStrata("MEDIUM")
+	b:SetFrameLevel(8)
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:RegisterForDrag("LeftButton")
+	local tex = b:CreateTexture(nil, "BACKGROUND")
+	tex:SetSize(20, 20)
+	tex:SetPoint("CENTER")
+	tex:SetTexture(ICONE)
+	b.icon = tex
+	local bord = b:CreateTexture(nil, "OVERLAY")
+	bord:SetSize(53, 53)
+	bord:SetPoint("TOPLEFT")
+	bord:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+	b.pastille = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+	b.pastille:SetPoint("BOTTOMRIGHT", 2, -2)
+	local function placer()
+		local angle = math.rad(ns.db.reglages.angleMinicarte or 200)
+		local r = rayon()
+		b:ClearAllPoints()
+		b:SetPoint("CENTER", Minimap, "CENTER", r * math.cos(angle), r * math.sin(angle))
+	end
+	b:SetScript("OnDragStart", function(self)
+		self:SetScript("OnUpdate", function()
+			local mx, my = Minimap:GetCenter()
+			local cx, cy = GetCursorPosition()
+			local echelle = Minimap:GetEffectiveScale()
+			ns.db.reglages.angleMinicarte = math.deg(math.atan2(cy / echelle - my, cx / echelle - mx))
+			placer()
+		end)
+	end)
+	b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
+	b:SetScript("OnClick", function(_, clic) auClicBouton(clic) end)
+	b:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+		infobulle(GameTooltip)
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	placer()
+	bouton = b
+	return b
+end
+
+local connecte = false
 function ns.majMinicarte()
-	if not ns.db then return end
-	if ns.db.reglages.minicarteCachee or not Minimap then
+	if not ns.db or not connecte then return end
+	local cache = ns.db.reglages.minicarteCachee or not Minimap
+	local n = ns.actif() and ns.nombreAnnonces() or 0
+	if viaLibDBIcon() then
+		if bouton then bouton:Hide() end
+		ns.db.reglages.icone.hide = cache and true or false
+		broker.text = n > 0 and (n .. " annonce(s)") or "Appel d'Alliance"
+		if cache then icone:Hide("AppelAlliance") else icone:Show("AppelAlliance") end
+		return
+	end
+	if cache then
 		if bouton then bouton:Hide() end
 		return
 	end
-	if not bouton then
-		local b = CreateFrame("Button", "AppelAllianceMinicarte", Minimap)
-		b:SetSize(31, 31)
-		b:SetFrameStrata("MEDIUM")
-		b:SetFrameLevel(8)
-		b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		b:RegisterForDrag("LeftButton")
-		local icone = b:CreateTexture(nil, "BACKGROUND")
-		icone:SetSize(20, 20)
-		icone:SetPoint("CENTER")
-		icone:SetTexture("Interface\\Icons\\INV_BannerPVP_02")
-		local bord = b:CreateTexture(nil, "OVERLAY")
-		bord:SetSize(53, 53)
-		bord:SetPoint("TOPLEFT")
-		bord:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
-		b.pastille = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-		b.pastille:SetPoint("BOTTOMRIGHT", 2, -2)
-		local function placer()
-			local angle = math.rad(ns.db.reglages.angleMinicarte or 200)
-			b:ClearAllPoints()
-			b:SetPoint("CENTER", Minimap, "CENTER", 80 * math.cos(angle), 80 * math.sin(angle))
-		end
-		b:SetScript("OnDragStart", function(self)
-			self:SetScript("OnUpdate", function()
-				local mx, my = Minimap:GetCenter()
-				local cx, cy = GetCursorPosition()
-				local echelle = Minimap:GetEffectiveScale()
-				ns.db.reglages.angleMinicarte = math.deg(math.atan2(cy / echelle - my, cx / echelle - mx))
-				placer()
-			end)
-		end)
-		b:SetScript("OnDragStop", function(self) self:SetScript("OnUpdate", nil) end)
-		b:SetScript("OnClick", function(_, clic)
-			ns.auClic()
-			if clic == "RightButton" then ns.ouvrirFormulaire() else ns.basculer() end
-		end)
-		b:SetScript("OnEnter", function(self)
-			GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-			GameTooltip:AddLine("Appel d'Alliance")
-			GameTooltip:AddLine(ns.nombreAnnonces() .. " annonce(s) active(s)", 1, 1, 1)
-			GameTooltip:AddLine("Clic : la liste. Clic droit : nouvelle annonce.", 0.25, 0.63, 1)
-			GameTooltip:Show()
-		end)
-		b:SetScript("OnLeave", function() GameTooltip:Hide() end)
-		placer()
-		bouton = b
-	end
-	local n = ns.actif() and ns.nombreAnnonces() or 0
-	bouton.pastille:SetText(n > 0 and tostring(n) or "")
-	bouton:Show()
+	local b = boutonMaison()
+	b.pastille:SetText(n > 0 and tostring(n) or "")
+	b:Show()
 end
 
-ns.surSignal("charge", ns.majMinicarte)
+-- À la connexion et pas au chargement : les addons qui embarquent LibDBIcon peuvent se
+-- charger après celui-ci (ordre alphabétique).
+ns.surSignal("connexion", function()
+	connecte = true
+	ns.majMinicarte()
+end)
 ns.surSignal("annonces", function() ns.majMinicarte() end)
 
 -- ------------------------------------------------------------------ /alliance

@@ -193,6 +193,7 @@ pomper = function()
 	elseif m.voie == "CHANNEL" and ns.TRANSPORT == "auto" and (not ok or refusType(r)) then
 		-- le jeu refuse les messages d'addon sur un canal : on passe en texte (option B)
 		ns.db.transportDetecte = "B"
+		ns.poserFiltre()
 		ns.dire("le jeu refuse les messages d'addon sur le canal : les annonces passeront en texte, au clic.")
 		attenteClic[#attenteClic + 1] = m.entier
 		for _, f in ipairs({ fileHaute, fileBasse }) do
@@ -344,11 +345,22 @@ end)
 local function filtre(_, _, texte)
 	return type(texte) == "string" and not ns.secret(texte) and texte:sub(1, #ns.MARQUE) == ns.MARQUE
 end
-local ajouterFiltre = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
-if ajouterFiltre then ajouterFiltre("CHAT_MSG_CHANNEL", filtre) end
+-- Posé seulement en option B : en option A rien n'est écrit dans le canal, et un filtre
+-- de discussion fait passer chaque message de canal par le code de l'addon.
+local filtrePose = false
+function ns.poserFiltre()
+	if filtrePose or ns.transport() ~= "B" then return end
+	local ajouterFiltre = (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter) or ChatFrame_AddMessageEventFilter
+	if ajouterFiltre then
+		ajouterFiltre("CHAT_MSG_CHANNEL", filtre)
+		filtrePose = true
+	end
+end
+ns.filtrePose = function() return filtrePose end
 
 ns.surSignal("charge", function()
 	local inscrire = (C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix) or RegisterAddonMessagePrefix
 	inscrire(ns.PREFIXE)
+	ns.poserFiltre()
 end)
 

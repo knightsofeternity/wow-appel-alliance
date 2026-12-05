@@ -24,6 +24,7 @@ local RAISONS = {
 ns.RAISONS = RAISONS
 
 local f
+local ouvrirQuandLibre
 local function ligneVerif(ok, texte, attention)
 	return (ok and (VERT .. "✓|r ") or ((attention and OR or ROUGE) .. "✗|r ")) .. texte
 end
@@ -43,12 +44,14 @@ local function majAccueil()
 		f.message:SetText(RAISONS[raison])
 		f.formulaire:Hide()
 		f.rejoindre:Hide()
+		f.plusTard:Hide()
 	else
 		f.message:SetText(ns.db.installe and (VERT .. "Tout est prêt. Tu es dans le canal " .. ns.nomCanal() .. ".|r")
 			or "Il ne reste qu'à rejoindre le canal de l'alliance. Le mot de passe est fourni par l'addon.")
 		f.formulaire:Show()
 		f.rejoindre:Show()
 		f.rejoindre:SetText(ns.db.installe and "Fermer" or "Rejoindre l'alliance")
+		if ns.db.installe then f.plusTard:Hide() else f.plusTard:Show() end
 		if not f.discord:HasFocus() then f.discord:SetText(ns.db.discord or ns.compte.discord or "") end
 	end
 end
@@ -57,7 +60,8 @@ local function construire()
 	f = CreateFrame("Frame", "AppelAllianceAccueil", UIParent, "BasicFrameTemplateWithInset")
 	f:SetSize(440, 330)
 	f:SetPoint("CENTER", 0, 60)
-	f:SetFrameStrata("DIALOG")
+	-- Sous les fenêtres du jeu (résurrection, invitation…), qui sont en DIALOG.
+	f:SetFrameStrata("HIGH")
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
@@ -90,6 +94,8 @@ local function construire()
 		ns.dire("bienvenue ! /alliance ouvre la liste, /alliance new publie une annonce.")
 	end)
 	f.rejoindre:SetPoint("BOTTOMRIGHT", -16, 14)
+	f.plusTard = ui.bouton(f, "Plus tard", 110, function() f:Hide() end)
+	f.plusTard:SetPoint("RIGHT", f.rejoindre, "LEFT", -8, 0)
 end
 
 function ns.ouvrirAccueil()
@@ -100,6 +106,28 @@ end
 ns.accueil = function() return f end
 
 -- ------------------------------------------------------------------ démarrage
+
+-- La fenêtre de bienvenue attend que le joueur soit libre : ni mort ni fantôme (la
+-- fenêtre de résurrection passe avant), pas en combat, aucune fenêtre du jeu ouverte.
+local function occupe()
+	if UnitIsDeadOrGhost and UnitIsDeadOrGhost("player") then return true end
+	if InCombatLockdown and InCombatLockdown() then return true end
+	for i = 1, (STATICPOPUP_NUMDIALOGS or 4) do
+		local p = _G["StaticPopup" .. i]
+		if p and p.IsShown and p:IsShown() then return true end
+	end
+	return false
+end
+ns.occupe = occupe
+
+ouvrirQuandLibre = function()
+	if ns.db.installe then return end
+	if occupe() then
+		ns.apres(5, ouvrirQuandLibre)
+		return
+	end
+	ns.ouvrirAccueil()
+end
 
 local dejaDit = false
 local function demarrer(essai)
@@ -119,7 +147,7 @@ local function demarrer(essai)
 	if ns.db.installe then
 		ns.rejoindreCanal()
 	else
-		ns.ouvrirAccueil()
+		ouvrirQuandLibre()
 	end
 	ns.majMinicarte()
 end

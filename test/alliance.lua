@@ -172,6 +172,19 @@ local function joueur(nom, opts)
 		end,
 	}
 	env.C_PartyInfo = { InviteUnit = function(n) j.invite = n end }
+	env.ChatFrame_AddMessageEventFilter = function() j.filtres = (j.filtres or 0) + 1 end
+	env.UnitIsDeadOrGhost = function() return j.mort or false end
+	if opts.libdbicon then
+		local libs = {
+			["LibDataBroker-1.1"] = { NewDataObject = function(_, nom, o) j.broker = o return o end },
+			["LibDBIcon-1.0"] = {
+				Register = function(_, nom, o, db) j.icone = { nom = nom, db = db } end,
+				Show = function() j.iconeVisible = true end,
+				Hide = function() j.iconeVisible = false end,
+			},
+		}
+		env.LibStub = function(nom) return libs[nom] end
+	end
 	env.ChatFrame_SendTell = function(n) j.chuchote = n end
 	env.AppelAllianceDB = opts.db
 	env.AppelAllianceCompte = opts.compte
@@ -237,6 +250,7 @@ verifier(contient(sym.ns.accueil().verifs:GetText(), "Faction : Alliance") and c
 installer(sym, "Symbiiote#1234")
 installer(lumi, "Lumi")
 verifier(W.canal["Symbiiote-Chogall"] and W.canal["Lumi-Chogall"] and sym.ns.db.installe, "« Rejoindre l'alliance » rejoint le canal, mot de passe fourni par l'addon")
+verifier(not sym.filtres, "option A : aucun filtre posé sur la discussion")
 verifier(sym.ns.db.discord == "Symbiiote#1234" and sym.ns.compte.discord == "Symbiiote#1234", "le pseudo Discord est gardé (et proposé aux autres persos)")
 avancer(5)
 local membres = lumi.ns.listeMembres({})
@@ -434,6 +448,7 @@ connecter(k) connecter(c)
 installer(k) installer(c)
 avancer(5)
 verifier(k.ns.transport() == "B" and c.ns.transport() == "B", "le refus du type CHANNEL fait passer en option B")
+verifier(k.filtres == 1 and k.ns.filtrePose(), "option B : le filtre qui cache les messages codés est posé, une fois")
 verifier(k.ns.enAttenteDeClic() > 0, "les messages du canal attendent un clic")
 local idb = cliquer(k, function() return k.ns.publierAnnonce({ type = "D", lieu = "La Prison", roles = "TD" }) end)
 verifier(k.ns.enAttenteDeClic() == 1, "en B, l'annonce elle-même attend un clic (le HELLO est parti au clic de Publier)")
@@ -453,6 +468,29 @@ verifier(c.ns.annonces[idb] ~= nil, "la clôture attend elle aussi un clic")
 cliquer(k, function() end)
 avancer(2)
 verifier(not c.ns.annonces[idb], "puis passe")
+
+-- ================================================================== bienvenue et minicarte
+
+nouveauMonde()
+local mort = joueur("Mortimer-Chogall")
+mort.mort = true
+connecter(mort)
+avancer(12)
+verifier(not (mort.ns.accueil() and mort.ns.accueil():IsShown()), "mort ou fantôme : la bienvenue attend (la fenêtre de résurrection passe avant)")
+mort.mort = false
+avancer(6)
+verifier(mort.ns.accueil() and mort.ns.accueil():IsShown(), "une fois en vie, la bienvenue s'ouvre")
+mort.ns.accueil().plusTard._scripts.OnClick(mort.ns.accueil().plusTard)
+verifier(not mort.ns.accueil():IsShown() and not mort.ns.db.installe, "« Plus tard » ferme sans rien installer")
+
+local dbi = joueur("Iconeur-Chogall", { libdbicon = true })
+connecter(dbi)
+avancer(8)
+verifier(dbi.icone and dbi.icone.nom == "AppelAlliance" and dbi.broker and dbi.broker.type == "launcher",
+	"avec LibDBIcon, le bouton de minicarte est un bouton standard (regroupeurs, bord de la carte)")
+dbi.ns.db.reglages.minicarteCachee = true
+dbi.ns.majMinicarte()
+verifier(dbi.iconeVisible == false and dbi.ns.db.reglages.icone.hide == true, "/alliance minicarte le cache aussi")
 
 -- ================================================================== aucune erreur avalée
 
